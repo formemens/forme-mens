@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-const API_URL = "http://localhost:5000/api";
+const API_URL = "https://forme-mens.vercel.app/api";
 
 export default function Shop() {
   const [searchParams, setSearchParams] = useSearchParams();
