@@ -5,19 +5,32 @@ import StoreSettings from "../models/StoreSettings.js";
 import { adminOnly } from "../middleware/auth.js";
 
 import multer from "multer";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-import { randomUUID } from "crypto";
+import { v2 as cloudinary } from "cloudinary";
 
 const router = Router();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// CLOUDINARY CONFIGURATION
+function configureCloudinary() {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
 
-const uploadDir = path.join(__dirname, "../../uploads");
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new Error("Cloudinary environment variables are missing");
+  }
 
-fs.mkdirSync(uploadDir, { recursive: true });
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true
+  });
+
+  return cloudinary;
+}
+
+// STORE FILES IN MEMORY, NOT ON VERCEL DISK
+const storage = multer.memoryStorage();
 
 const allowedTypes = [
   "image/jpeg",
@@ -26,44 +39,81 @@ const allowedTypes = [
   "image/gif"
 ];
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadDir);
-  },
-  filename: (req, file, cb) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-    cb(null, `${randomUUID()}${extension}`);
-  }
-});
-
 const upload = multer({
   storage,
   limits: {
-    fileSize: 8 * 1024 * 1024,
+    fileSize: 4 * 1024 * 1024,
     files: 10
   },
   fileFilter: (req, file, cb) => {
     if (!allowedTypes.includes(file.mimetype)) {
-      return cb(new Error("Only JPG, PNG, WEBP and GIF images are allowed"));
+      return cb(
+        new Error("Only JPG, PNG, WEBP and GIF images are allowed")
+      );
     }
     cb(null, true);
   }
 });
+
+// UPLOAD IMAGE TO CLOUDINARY
+function uploadToCloudinary(file) {
+  const client = configureCloudinary();
+
+  return new Promise((resolve, reject) => {
+    const stream = client.uploader.upload_stream(
+      {
+        folder: "forme-mens",
+        resource_type: "image"
+      },
+      (error, result) => {
+        if (error) return reject(error);
+
+        if (!result?.secure_url) {
+          return reject(new Error("Cloudinary did not return an image URL"));
+        }
+
+        resolve(result.secure_url);
+      }
+    );
+
+    stream.end(file.buffer);
+  });
+}
 
 // UPLOAD PRODUCT AND BANNER IMAGES
 router.post(
   "/upload",
   adminOnly,
   upload.array("images", 10),
-  (req, res) => {
-    const images = (req.files || []).map(
-      file => `/uploads/${file.filename}`
-    );
+  async (req, res) => {
+    try {
+      if (!req.files || req.files.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select an image"
+        });
+      }
 
-    res.status(201).json({
-      success: true,
-      images
-    });
+      const images = [];
+
+      for (const file of req.files) {
+        const imageUrl = await uploadToCloudinary(file);
+        images.push(imageUrl);
+      }
+
+      return res.status(201).json({
+        success: true,
+        images
+      });
+
+    } catch (error) {
+      console.error("Cloudinary upload error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Image upload failed. Please check Cloudinary configuration."
+      });
+    }
   }
 );
 
@@ -86,7 +136,12 @@ router.patch(
   adminOnly,
   async (req, res, next) => {
     try {
-      const { orderStatus, paymentStatus, returnRequestStatus, returnAdminNote } = req.body;
+      const {
+        orderStatus,
+        paymentStatus,
+        returnRequestStatus,
+        returnAdminNote
+      } = req.body;
 
       const allowedOrderStatuses = [
         "pending",
@@ -106,12 +161,22 @@ router.patch(
       const update = {};
 
       if (returnRequestStatus !== undefined) {
-        const allowedReturnStatuses = ["approved", "rejected", "refunded"];
+        const allowedReturnStatuses = [
+          "approved",
+          "rejected",
+          "refunded"
+        ];
+
         if (!allowedReturnStatuses.includes(returnRequestStatus)) {
-          return res.status(400).json({ message: "Invalid return request status" });
+          return res.status(400).json({
+            message: "Invalid return request status"
+          });
         }
+
         update["returnRequest.status"] = returnRequestStatus;
-        update["returnRequest.adminNote"] = String(returnAdminNote || "").slice(0, 500);
+        update["returnRequest.adminNote"] = String(
+          returnAdminNote || ""
+        ).slice(0, 500);
       }
 
       if (orderStatus !== undefined) {
@@ -120,8 +185,12 @@ router.patch(
             message: "Invalid order status"
           });
         }
+
         update.orderStatus = orderStatus;
-        if (orderStatus === "delivered") update.deliveredAt = new Date();
+
+        if (orderStatus === "delivered") {
+          update.deliveredAt = new Date();
+        }
       }
 
       if (paymentStatus !== undefined) {
@@ -130,6 +199,7 @@ router.patch(
             message: "Invalid payment status"
           });
         }
+
         update.paymentStatus = paymentStatus;
       }
 
@@ -149,13 +219,14 @@ router.patch(
         success: true,
         order
       });
+
     } catch (error) {
       next(error);
     }
   }
 );
 
-// GET HOMEPAGE SETTINGS IN ADMIN
+// GET HOMEPAGE SETTINGS
 router.get("/store-settings", adminOnly, async (req, res, next) => {
   try {
     let settings = await StoreSettings.findOne({ key: "main" });
@@ -168,6 +239,7 @@ router.get("/store-settings", adminOnly, async (req, res, next) => {
       success: true,
       settings
     });
+
   } catch (error) {
     next(error);
   }
@@ -219,6 +291,7 @@ router.put("/store-settings", adminOnly, async (req, res, next) => {
       message: "Homepage settings saved",
       settings
     });
+
   } catch (error) {
     next(error);
   }
