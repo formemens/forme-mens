@@ -85,9 +85,7 @@ export default function Checkout({
 
   const cashfreeOrderId = searchParams.get("cashfree_order_id");
 
-  // =====================================
   // CHECK EXISTING LOGIN
-  // =====================================
 
   useEffect(() => {
     if (!token) return;
@@ -112,9 +110,7 @@ export default function Checkout({
       });
   }, [token]);
 
-  // =====================================
   // CHECK COD ELIGIBILITY
-  // =====================================
 
   useEffect(() => {
     if (!token || !user) {
@@ -138,9 +134,7 @@ export default function Checkout({
         );
 
         if (active) {
-          setCodEligible(
-            Boolean(res.data.codEligible)
-          );
+          setCodEligible(Boolean(res.data.codEligible));
         }
       } catch (error) {
         if (active) {
@@ -161,9 +155,7 @@ export default function Checkout({
     };
   }, [token, user]);
 
-  // =====================================
   // VERIFY PAYMENT AFTER CASHFREE REDIRECT
-  // =====================================
 
   useEffect(() => {
     if (!token || !cashfreeOrderId) return;
@@ -217,15 +209,14 @@ export default function Checkout({
     };
   }, [token, cashfreeOrderId]);
 
-  // =====================================
-  // ADDRESS AUTOCOMPLETE
-  // =====================================
+  // INDIA ADDRESS AUTOCOMPLETE
 
   useEffect(() => {
     const query = address.address.trim();
 
     if (query.length < 3) {
       setSuggestions([]);
+      setLoadingSuggestions(false);
       return;
     }
 
@@ -235,12 +226,24 @@ export default function Checkout({
       setLoadingSuggestions(true);
 
       try {
+        const params = new URLSearchParams({
+          q: query,
+          limit: "8",
+          lang: "en",
+          countrycode: "in",
+          suggest_addresses: "true"
+        });
+
         const res = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lang=en`,
+          `https://photon.komoot.io/api/?${params.toString()}`,
           {
             signal: controller.signal
           }
         );
+
+        if (!res.ok) {
+          throw new Error(`Address API error: ${res.status}`);
+        }
 
         const data = await res.json();
 
@@ -253,9 +256,16 @@ export default function Checkout({
               p.street
             ].filter(Boolean).join(" ");
 
+            const area =
+              p.locality ||
+              p.district ||
+              p.city ||
+              p.county ||
+              "";
+
             const display = [
               street || p.name,
-              p.district || p.city || p.county,
+              area,
               p.state,
               p.postcode,
               p.country
@@ -272,14 +282,16 @@ export default function Checkout({
           .filter(item => item.display);
 
         setSuggestions(results);
+
       } catch (error) {
         if (error.name !== "AbortError") {
           console.error("Address suggestions error:", error);
+          setSuggestions([]);
         }
       } finally {
         setLoadingSuggestions(false);
       }
-    }, 650);
+    }, 500);
 
     return () => {
       clearTimeout(timer);
@@ -306,9 +318,7 @@ export default function Checkout({
     setSuggestions([]);
   }
 
-  // =====================================
   // LOGIN AND REGISTER
-  // =====================================
 
   async function submitAuth(e) {
     e.preventDefault();
@@ -354,9 +364,7 @@ export default function Checkout({
     }
   }
 
-  // =====================================
   // VALIDATE CHECKOUT
-  // =====================================
 
   function validateCheckout() {
     if (!token || !user) {
@@ -411,9 +419,7 @@ export default function Checkout({
     };
   }
 
-  // =====================================
   // START CASHFREE PAYMENT
-  // =====================================
 
   async function startPayment() {
     if (!validateCheckout()) return;
@@ -469,9 +475,7 @@ export default function Checkout({
     }
   }
 
-  // =====================================
   // PLACE COD ORDER
-  // =====================================
 
   async function placeCODOrder() {
     if (!validateCheckout()) return;
@@ -519,9 +523,7 @@ export default function Checkout({
     }
   }
 
-  // =====================================
   // PLACE ORDER
-  // =====================================
 
   async function handlePlaceOrder(e) {
     e.preventDefault();
@@ -533,9 +535,7 @@ export default function Checkout({
     }
   }
 
-  // =====================================
   // LOGOUT
-  // =====================================
 
   function logout() {
     localStorage.removeItem(TOKEN_KEY);
@@ -568,9 +568,7 @@ export default function Checkout({
     marginBottom: "8px"
   };
 
-  // =====================================
   // ORDER SUCCESS SCREEN
-  // =====================================
 
   if (success) {
     const isCOD = verifiedOrder?.paymentMethod === "COD";
@@ -641,9 +639,7 @@ export default function Checkout({
     );
   }
 
-  // =====================================
   // MAIN CHECKOUT
-  // =====================================
 
   return (
     <div style={{
@@ -963,6 +959,17 @@ export default function Checkout({
                         </p>
                       )}
 
+                      {!loadingSuggestions &&
+                        address.address.trim().length >= 3 &&
+                        suggestions.length === 0 && (
+                          <p style={{
+                            fontSize: "12px",
+                            color: "#777"
+                          }}>
+                            No suggestions found. Please enter your address manually.
+                          </p>
+                        )}
+
                       {suggestions.length > 0 && (
                         <div style={{
                           position: "absolute",
@@ -972,7 +979,9 @@ export default function Checkout({
                           background: "#fff",
                           zIndex: 20,
                           border: "1px solid #ddd",
-                          boxShadow: "0 8px 20px #0001"
+                          boxShadow: "0 8px 20px #0001",
+                          maxHeight: "250px",
+                          overflowY: "auto"
                         }}>
                           {suggestions.map((item, i) => (
                             <button
@@ -993,7 +1002,10 @@ export default function Checkout({
                             >
                               <MapPin
                                 size={13}
-                                style={{ marginRight: "8px" }}
+                                style={{
+                                  marginRight: "8px",
+                                  verticalAlign: "middle"
+                                }}
                               />
                               {item.display}
                             </button>
@@ -1157,21 +1169,12 @@ export default function Checkout({
 
                   <button
                     type="submit"
-                    disabled={
-                      loading ||
-                      !cart.length ||
-                      false
-                    }
+                    disabled={loading || !cart.length}
                     className="add-detail-btn"
                     style={{
                       width: "100%",
                       marginTop: "22px",
-                      opacity:
-                        loading ||
-                        !cart.length ||
-                        false
-                          ? .6
-                          : 1,
+                      opacity: loading || !cart.length ? .6 : 1,
                       cursor: loading || !cart.length
                         ? "not-allowed"
                         : "pointer"
