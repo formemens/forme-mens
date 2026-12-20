@@ -29,9 +29,7 @@ function configureCloudinary() {
   return cloudinary;
 }
 
-// STORE FILES IN MEMORY, NOT ON VERCEL DISK
-const storage = multer.memoryStorage();
-
+// IMAGE UPLOAD SETTINGS
 const allowedTypes = [
   "image/jpeg",
   "image/png",
@@ -40,7 +38,7 @@ const allowedTypes = [
 ];
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: {
     fileSize: 4 * 1024 * 1024,
     files: 10
@@ -51,6 +49,7 @@ const upload = multer({
         new Error("Only JPG, PNG, WEBP and GIF images are allowed")
       );
     }
+
     cb(null, true);
   }
 });
@@ -66,10 +65,14 @@ function uploadToCloudinary(file) {
         resource_type: "image"
       },
       (error, result) => {
-        if (error) return reject(error);
+        if (error) {
+          return reject(error);
+        }
 
         if (!result?.secure_url) {
-          return reject(new Error("Cloudinary did not return an image URL"));
+          return reject(
+            new Error("Cloudinary did not return an image URL")
+          );
         }
 
         resolve(result.secure_url);
@@ -226,7 +229,7 @@ router.patch(
   }
 );
 
-// GET HOMEPAGE SETTINGS
+// GET HOMEPAGE SETTINGS IN ADMIN
 router.get("/store-settings", adminOnly, async (req, res, next) => {
   try {
     let settings = await StoreSettings.findOne({ key: "main" });
