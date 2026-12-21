@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
@@ -209,142 +208,132 @@ export default function Checkout({
     };
   }, [token, cashfreeOrderId]);
 
- // INDIA ONLY ADDRESS AUTOCOMPLETE
+  // INDIA ONLY ADDRESS AUTOCOMPLETE - BACKEND PROXY
 
-useEffect(() => {
-  const query = address.address.trim();
+  useEffect(() => {
+    const query = address.address.trim();
 
-  if (query.length < 3) {
-    setSuggestions([]);
-    setLoadingSuggestions(false);
-    return;
-  }
-
-  const controller = new AbortController();
-  let active = true;
-
-  const timer = setTimeout(async () => {
-    setLoadingSuggestions(true);
-
-    try {
-      const params = new URLSearchParams({
-        q: query,
-        limit: "20",
-        lang: "en",
-        countrycode: "in",
-        suggest_addresses: "true"
-      });
-
-      const response = await fetch(
-        `https://photon.komoot.io/api/?${params.toString()}`,
-        {
-          signal: controller.signal
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(`Address API Error: ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      const results = (data.features || [])
-        .map(feature => {
-          const p = feature.properties || {};
-
-          // Only India results
-          if (
-            p.countrycode &&
-            p.countrycode.toLowerCase() !== "in"
-          ) {
-            return null;
-          }
-
-          if (
-            p.country &&
-            p.country.toLowerCase() !== "india"
-          ) {
-            return null;
-          }
-
-          const street = [
-            p.housenumber,
-            p.street
-          ].filter(Boolean).join(" ");
-
-          const city =
-            p.city ||
-            p.district ||
-            (p.type === "city" ? p.name : "") ||
-            p.county ||
-            "";
-
-          const display = [
-            street || p.name,
-            p.locality || city,
-            p.state,
-            p.postcode,
-            "India"
-          ]
-            .filter(Boolean)
-            .filter((value, index, array) =>
-              array.indexOf(value) === index
-            )
-            .join(", ");
-
-          if (!display) return null;
-
-          return {
-            display,
-            address: street || p.name || "",
-            city,
-            state: p.state || "",
-            pincode: p.postcode || ""
-          };
-        })
-        .filter(Boolean);
-
-      // Prefer exact matches and city results
-      results.sort((a, b) => {
-        const aExact = a.display
-          .toLowerCase()
-          .startsWith(query.toLowerCase()) ? 1 : 0;
-
-        const bExact = b.display
-          .toLowerCase()
-          .startsWith(query.toLowerCase()) ? 1 : 0;
-
-        return bExact - aExact;
-      });
-
-      if (active) {
-        setSuggestions(results);
-      }
-
-    } catch (error) {
-      if (error.name !== "AbortError") {
-        console.error("Address suggestions error:", error);
-
-        if (active) {
-          setSuggestions([]);
-        }
-      }
-
-    } finally {
-      if (active) {
-        setLoadingSuggestions(false);
-      }
+    if (query.length < 3) {
+      setSuggestions([]);
+      setLoadingSuggestions(false);
+      return;
     }
 
-  }, 500);
+    const controller = new AbortController();
+    let active = true;
 
-  return () => {
-    active = false;
-    clearTimeout(timer);
-    controller.abort();
-  };
+    const timer = setTimeout(async () => {
+      setLoadingSuggestions(true);
 
-}, [address.address]);
+      try {
+        const response = await fetch(
+          `${API}/address/search?q=${encodeURIComponent(query)}`,
+          {
+            signal: controller.signal,
+            headers: {
+              Accept: "application/json"
+            }
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error(`Address API Error: ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        const results = (data.features || [])
+          .map(feature => {
+            const p = feature.properties || {};
+
+            if (
+              p.countrycode &&
+              p.countrycode.toLowerCase() !== "in"
+            ) {
+              return null;
+            }
+
+            if (
+              p.country &&
+              p.country.toLowerCase() !== "india"
+            ) {
+              return null;
+            }
+
+            const street = [
+              p.housenumber,
+              p.street
+            ].filter(Boolean).join(" ");
+
+            const city =
+              p.city ||
+              p.district ||
+              (p.type === "city" ? p.name : "") ||
+              p.county ||
+              "";
+
+            const display = [
+              street || p.name,
+              p.locality || city,
+              p.state,
+              p.postcode,
+              "India"
+            ]
+              .filter(Boolean)
+              .filter((value, index, array) =>
+                array.indexOf(value) === index
+              )
+              .join(", ");
+
+            if (!display) return null;
+
+            return {
+              display,
+              address: street || p.name || "",
+              city,
+              state: p.state || "",
+              pincode: p.postcode || ""
+            };
+          })
+          .filter(Boolean);
+
+        results.sort((a, b) => {
+          const aExact = a.display
+            .toLowerCase()
+            .startsWith(query.toLowerCase()) ? 1 : 0;
+
+          const bExact = b.display
+            .toLowerCase()
+            .startsWith(query.toLowerCase()) ? 1 : 0;
+
+          return bExact - aExact;
+        });
+
+        if (active) {
+          setSuggestions(results);
+        }
+
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          console.error("Address suggestions error:", error);
+
+          if (active) {
+            setSuggestions([]);
+          }
+        }
+      } finally {
+        if (active) {
+          setLoadingSuggestions(false);
+        }
+      }
+    }, 500);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [address.address]);
 
   function updateAddress(e) {
     setAddress(old => ({
@@ -520,9 +509,7 @@ useEffect(() => {
     } finally {
       setLoading(false);
     }
-  }
-
-  // PLACE COD ORDER
+  }  // PLACE COD ORDER
 
   async function placeCODOrder() {
     if (!validateCheckout()) return;
@@ -971,9 +958,7 @@ useEffect(() => {
                         onChange={updateAddress}
                         placeholder="10 digit mobile number"
                       />
-                    </div>
-
-                    {/* ADDRESS AUTOCOMPLETE */}
+                    </div>                    {/* ADDRESS AUTOCOMPLETE */}
 
                     <div style={{
                       gridColumn: "1 / -1",
