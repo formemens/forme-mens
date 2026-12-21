@@ -61,7 +61,68 @@ app.use(
   express.static(path.join(__dirname, "uploads"))
 );
 
-// Connect MongoDB before handling API requests
+// ==========================================
+// INDIA ADDRESS SEARCH API - PHOTON PROXY
+// ==========================================
+
+app.get("/api/address/search", async (req, res) => {
+  try {
+    const query = String(req.query.q || "").trim();
+
+    if (query.length < 3) {
+      return res.json({ features: [] });
+    }
+
+    const params = new URLSearchParams({
+      q: query,
+      limit: "8",
+      lang: "en",
+      countrycode: "in",
+      suggest_addresses: "true"
+    });
+
+    const response = await fetch(
+      `https://photon.komoot.io/api/?${params.toString()}`,
+      {
+        headers: {
+          Accept: "application/json"
+        },
+        signal: AbortSignal.timeout(10000)
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Photon API returned ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Only Indian results
+    const features = (data.features || []).filter(feature => {
+      const countryCode = String(
+        feature.properties?.countrycode || ""
+      ).toLowerCase();
+
+      return countryCode === "in";
+    });
+
+    return res.json({ features });
+
+  } catch (error) {
+    console.error("Address search error:", error.message);
+
+    return res.status(502).json({
+      success: false,
+      message: "Address search temporarily unavailable",
+      features: []
+    });
+  }
+});
+
+// ==========================================
+// CONNECT MONGODB BEFORE OTHER API REQUESTS
+// ==========================================
+
 app.use(async (req, res, next) => {
   try {
     if (mongoose.connection.readyState !== 1) {
@@ -79,7 +140,7 @@ app.use(async (req, res, next) => {
   }
 });
 
-// Health Check
+// HEALTH CHECK
 app.get("/api/health", (req, res) => {
   res.json({
     success: true,
@@ -120,10 +181,10 @@ app.use((error, req, res, next) => {
   });
 });
 
-// Required by Vercel
+// REQUIRED BY VERCEL
 export default app;
 
-// Keep local development working
+// LOCAL DEVELOPMENT
 if (!process.env.VERCEL) {
   const PORT = process.env.PORT || 5000;
 
