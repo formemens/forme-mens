@@ -209,95 +209,142 @@ export default function Checkout({
     };
   }, [token, cashfreeOrderId]);
 
-  // INDIA ADDRESS AUTOCOMPLETE
+ // INDIA ONLY ADDRESS AUTOCOMPLETE
 
-  useEffect(() => {
-    const query = address.address.trim();
+useEffect(() => {
+  const query = address.address.trim();
 
-    if (query.length < 3) {
-      setSuggestions([]);
-      setLoadingSuggestions(false);
-      return;
-    }
+  if (query.length < 3) {
+    setSuggestions([]);
+    setLoadingSuggestions(false);
+    return;
+  }
 
-    const controller = new AbortController();
+  const controller = new AbortController();
+  let active = true;
 
-    const timer = setTimeout(async () => {
-      setLoadingSuggestions(true);
+  const timer = setTimeout(async () => {
+    setLoadingSuggestions(true);
 
-      try {
-        const params = new URLSearchParams({
-          q: query,
-          limit: "8",
-          lang: "en",
-          countrycode: "in",
-          suggest_addresses: "true"
-        });
+    try {
+      const params = new URLSearchParams({
+        q: query,
+        limit: "20",
+        lang: "en",
+        countrycode: "in",
+        suggest_addresses: "true"
+      });
 
-        const res = await fetch(
-          `https://photon.komoot.io/api/?${params.toString()}`,
-          {
-            signal: controller.signal
-          }
-        );
-
-        if (!res.ok) {
-          throw new Error(`Address API error: ${res.status}`);
+      const response = await fetch(
+        `https://photon.komoot.io/api/?${params.toString()}`,
+        {
+          signal: controller.signal
         }
+      );
 
-        const data = await res.json();
+      if (!response.ok) {
+        throw new Error(`Address API Error: ${response.status}`);
+      }
 
-        const results = (data.features || [])
-          .map(feature => {
-            const p = feature.properties || {};
+      const data = await response.json();
 
-            const street = [
-              p.housenumber,
-              p.street
-            ].filter(Boolean).join(" ");
+      const results = (data.features || [])
+        .map(feature => {
+          const p = feature.properties || {};
 
-            const area =
-              p.locality ||
-              p.district ||
-              p.city ||
-              p.county ||
-              "";
+          // Only India results
+          if (
+            p.countrycode &&
+            p.countrycode.toLowerCase() !== "in"
+          ) {
+            return null;
+          }
 
-            const display = [
-              street || p.name,
-              area,
-              p.state,
-              p.postcode,
-              p.country
-            ].filter(Boolean).join(", ");
+          if (
+            p.country &&
+            p.country.toLowerCase() !== "india"
+          ) {
+            return null;
+          }
 
-            return {
-              display,
-              address: street || p.name || "",
-              city: p.city || p.district || p.county || "",
-              state: p.state || "",
-              pincode: p.postcode || ""
-            };
-          })
-          .filter(item => item.display);
+          const street = [
+            p.housenumber,
+            p.street
+          ].filter(Boolean).join(" ");
 
+          const city =
+            p.city ||
+            p.district ||
+            (p.type === "city" ? p.name : "") ||
+            p.county ||
+            "";
+
+          const display = [
+            street || p.name,
+            p.locality || city,
+            p.state,
+            p.postcode,
+            "India"
+          ]
+            .filter(Boolean)
+            .filter((value, index, array) =>
+              array.indexOf(value) === index
+            )
+            .join(", ");
+
+          if (!display) return null;
+
+          return {
+            display,
+            address: street || p.name || "",
+            city,
+            state: p.state || "",
+            pincode: p.postcode || ""
+          };
+        })
+        .filter(Boolean);
+
+      // Prefer exact matches and city results
+      results.sort((a, b) => {
+        const aExact = a.display
+          .toLowerCase()
+          .startsWith(query.toLowerCase()) ? 1 : 0;
+
+        const bExact = b.display
+          .toLowerCase()
+          .startsWith(query.toLowerCase()) ? 1 : 0;
+
+        return bExact - aExact;
+      });
+
+      if (active) {
         setSuggestions(results);
+      }
 
-      } catch (error) {
-        if (error.name !== "AbortError") {
-          console.error("Address suggestions error:", error);
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        console.error("Address suggestions error:", error);
+
+        if (active) {
           setSuggestions([]);
         }
-      } finally {
+      }
+
+    } finally {
+      if (active) {
         setLoadingSuggestions(false);
       }
-    }, 500);
+    }
 
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [address.address]);
+  }, 500);
+
+  return () => {
+    active = false;
+    clearTimeout(timer);
+    controller.abort();
+  };
+
+}, [address.address]);
 
   function updateAddress(e) {
     setAddress(old => ({
